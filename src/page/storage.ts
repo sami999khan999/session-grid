@@ -11,6 +11,15 @@ const native = {
 };
 
 /**
+ * Bumped on every write through any view and on every `storage` event, so cached key lists
+ * know they may be out of date.
+ */
+let generation = 0;
+export function invalidateStorageKeys(): void {
+  generation++;
+}
+
+/**
  * A Storage look-alike over `area` that only sees keys under `namespace`, with the prefix
  * stripped. With `namespace === null` it shows every key except SessionStack's own, which is
  * what unpartitioned tabs use to hide partitioned data.
@@ -20,21 +29,40 @@ export function namespacedStorage(area: Storage, namespace: string | null): Stor
   const toNative = (k: string) => (namespace ?? '') + k;
   const fromNative = (k: string) => (namespace === null ? k : k.slice(namespace.length));
 
+  // Listing this view's keys walks the whole area; pages that loop over `length` and `key(i)`
+  // would pay that on every step. The list is reused until a write, a storage event or a
+  // change in the area's size says it may be stale.
+  let cached: string[] | null = null;
+  let cachedGen = -1;
+  let cachedSize = -1;
   const keys = () => {
-    const out: string[] = [];
     const n = native.length.call(area) as number;
+    if (cached && cachedGen === generation && cachedSize === n) return cached;
+    const out: string[] = [];
     for (let i = 0; i < n; i++) {
       const k = native.key.call(area, i);
       if (k !== null && owns(k)) out.push(fromNative(k));
     }
+    cached = out;
+    cachedGen = generation;
+    cachedSize = n;
     return out;
   };
 
   const api = {
     getItem: (k: string) => native.getItem.call(area, toNative(String(k))),
-    setItem: (k: string, v: string) => native.setItem.call(area, toNative(String(k)), String(v)),
-    removeItem: (k: string) => native.removeItem.call(area, toNative(String(k))),
-    clear: () => keys().forEach((k) => native.removeItem.call(area, toNative(k))),
+    setItem: (k: string, v: string) => {
+      generation++;
+      native.setItem.call(area, toNative(String(k)), String(v));
+    },
+    removeItem: (k: string) => {
+      generation++;
+      native.removeItem.call(area, toNative(String(k)));
+    },
+    clear: () => {
+      generation++;
+      [...keys()].forEach((k) => native.removeItem.call(area, toNative(k)));
+    },
     key: (i: number) => keys()[i] ?? null,
   };
   const isApi = (p: PropertyKey): p is keyof typeof api => typeof p === 'string' && Object.hasOwn(api, p);
@@ -62,7 +90,7 @@ export function namespacedStorage(area: Storage, namespace: string | null): Stor
       return true;
     },
     ownKeys() {
-      return keys();
+      return [...keys()];
     },
     getOwnPropertyDescriptor(_t, p) {
       if (typeof p !== 'string' || isApi(p)) return undefined;

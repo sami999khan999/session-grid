@@ -189,10 +189,12 @@ export default defineBackground(() => {
     });
   });
 
-  /** Tell open pages to re-read their session's clock. */
-  async function broadcastTime() {
+  /** Tell a session's open pages to re-read its clock. */
+  async function broadcastTime(sessionId: string) {
+    if (!chrome) return;
     for (const tab of await browser.tabs.query({ url: ['http://*/*', 'https://*/*'] })) {
-      if (tab.id !== undefined) void browser.tabs.sendMessage(tab.id, { type: 'timeChanged' }).catch(() => {});
+      if (tab.id === undefined || (await chrome.getTabSession(tab.id)) !== sessionId) continue;
+      void browser.tabs.sendMessage(tab.id, { type: 'timeChanged' }).catch(() => {});
     }
   }
 
@@ -203,12 +205,14 @@ export default defineBackground(() => {
 
     async saveSession({ session }) {
       const clean: Session = { ...session, name: session.name.trim() || 'Session', tag: session.tag.trim().slice(0, 12) };
+      const prev = (await state.get()).sessions.find((x) => x.id === clean.id);
+      const clockChanged = (prev?.timeZone ?? '') !== (clean.timeZone ?? '') || (prev?.timeOffset ?? 0) !== (clean.timeOffset ?? 0);
       await update((s) => {
         const i = s.sessions.findIndex((x) => x.id === clean.id);
         if (i >= 0) s.sessions[i] = clean;
         else s.sessions.push(clean);
       });
-      await broadcastTime();
+      if (clockChanged) await broadcastTime(clean.id);
       return clean;
     },
 

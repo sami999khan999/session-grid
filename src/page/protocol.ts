@@ -2,6 +2,10 @@
 export const EV_SET_COOKIE = 'ssx:set-cookie';
 /** Bridge → shim: fresh cookie snapshot (detail: cookie string). */
 export const EV_SNAPSHOT = 'ssx:snapshot';
+/** Bridge → shim: the bridge is listening; queued cookie writes can go. */
+export const EV_BRIDGE = 'ssx:bridge';
+/** Shim → bridge: the shim started (so a bridge that started first announces itself again). */
+export const EV_SHIM_HELLO = 'ssx:shim-hello';
 /** Bridge → shim: title prefix to show (detail: tag, or '' for none). */
 export const EV_TITLE = 'ssx:title';
 

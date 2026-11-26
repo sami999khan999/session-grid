@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileSessionRules, parseTiming, pathMatches, timingHeader } from '../../src/engines/chromium/dnr';
+import { compileSessionRules, diffRules, parseTiming, pathMatches, timingHeader } from '../../src/engines/chromium/dnr';
 import { SessionJar } from '../../src/engines/chromium/jar';
 
 type Rule = ReturnType<typeof compileSessionRules>['rules'][number];
@@ -57,6 +57,16 @@ describe('compileSessionRules', () => {
     expect(resolve(rules, 'https://unrelated.org/').timing).toBe(timingHeader('abc.0', ''));
   });
 
+  it('carries the session clock in Server-Timing only when there is one', () => {
+    expect(timingHeader('k.0', 'a=1')).toBe('ssx;desc="k.0|a%3D1"');
+    const desc = (h: string) => h.slice('ssx;desc="'.length, -1);
+    const zoned = timingHeader('k.0', 'a=1', { timeZone: 'America/New_York', offset: -3_600_000 });
+    expect(parseTiming(desc(zoned))).toEqual({ sessionKey: 'k.0', cookies: 'a=1', time: { timeZone: 'America/New_York', offset: -3_600_000 } });
+    expect(parseTiming(desc(timingHeader('k.0', '', { offset: 60_000 })))).toEqual({ sessionKey: 'k.0', cookies: '', time: { offset: 60_000 } });
+    expect(timingHeader('k.0', '', { offset: 0 })).toBe(timingHeader('k.0', ''));
+    expect(parseTiming('k.0|')).toEqual({ sessionKey: 'k.0', cookies: '' });
+  });
+
   it('drops the oldest hosts when over the regex budget', () => {
     const big = new SessionJar();
     for (let i = 0; i < 20; i++) big.set(`c=${i}`, `https://h${i}.test/`);
@@ -84,5 +94,34 @@ describe('sameSite', async () => {
     expect(sameSite('http://localhost:1/', 'http://localhost:2/')).toBe(true);
     expect(sameSite('http://app.dev.test/', 'http://api.dev.test/')).toBe(true);
     expect(sameSite('https://a.github.io/', 'https://b.github.io/')).toBe(false);
+  });
+});
+
+describe('diffRules', () => {
+  const a = { priority: 1, x: 'a' };
+  const b = { priority: 2, x: 'b' };
+  const c = { priority: 3, x: 'c' };
+  it('installs everything the first time', () => {
+    const d = diffRules({}, [a, b], 10);
+    expect(d.add.map((r) => r.id)).toEqual([10, 11]);
+    expect(d.remove).toEqual([]);
+    expect(d.nextId).toBe(12);
+  });
+  it('sends nothing when nothing changed', () => {
+    const first = diffRules({}, [a, b], 1);
+    const again = diffRules(first.keys, [b, a], first.nextId);
+    expect(again.add).toEqual([]);
+    expect(again.remove).toEqual([]);
+    expect(again.keys).toEqual(first.keys);
+  });
+  it('swaps only the changed rules', () => {
+    const first = diffRules({}, [a, b], 1);
+    const next = diffRules(first.keys, [a, c], first.nextId);
+    expect(next.remove).toEqual([2]);
+    expect(next.add).toEqual([{ id: 3, ...c }]);
+  });
+  it('removes everything for an empty group', () => {
+    const first = diffRules({}, [a, b], 1);
+    expect(diffRules(first.keys, [], 3).remove.sort()).toEqual([1, 2]);
   });
 });

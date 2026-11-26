@@ -17,7 +17,7 @@ export default defineConfig({
       'webNavigation',
       ...(browser === 'firefox'
         ? ['cookies', 'contextualIdentities', 'webRequestBlocking', 'browsingData']
-        : ['declarativeNetRequestWithHostAccess', 'tabGroups']),
+        : ['declarativeNetRequestWithHostAccess', 'tabGroups', 'scripting']),
     ],
     host_permissions: ['<all_urls>'],
     commands: Object.fromEntries(

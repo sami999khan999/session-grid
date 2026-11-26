@@ -1,6 +1,6 @@
 import { CookieView } from '../src/page/cookies';
-import { KEY_PREFIX, eventKey, namespacedStorage } from '../src/page/storage';
-import { EV_SET_COOKIE, EV_SNAPSHOT, META_KEY, MODE_ATTR, storageNamespace, type Meta } from '../src/page/protocol';
+import { KEY_PREFIX, eventKey, invalidateStorageKeys, namespacedStorage } from '../src/page/storage';
+import { EV_BRIDGE, EV_SET_COOKIE, EV_SHIM_HELLO, EV_SNAPSHOT, META_KEY, MODE_ATTR, storageNamespace, type Meta } from '../src/page/protocol';
 import { TIMING_NAME, parseTiming } from '../src/engines/chromium/dnr';
 
 /**
@@ -17,6 +17,8 @@ export default defineContentScript({
   exclude: ['firefox'],
   main() {
     const SYM = Symbol.for('sessionstack');
+    const proxies = new Map<Storage, Storage>();
+    let storageAreaPatched = false;
     const nativeSession = safe(() => window.sessionStorage);
     const nativeLocal = safe(() => window.localStorage);
     const meta = resolveMeta();
@@ -30,13 +32,55 @@ export default defineContentScript({
 
     const namespace = storageNamespace(meta.sessionKey);
     gcStaleNamespaces(namespace);
-    const view = new CookieView(meta.cookies);
-    const send = (cookie: string) => document.dispatchEvent(new CustomEvent(EV_SET_COOKIE, { detail: cookie }));
-    document.addEventListener(EV_SNAPSHOT, (e) => {
-      const cookies = String((e as CustomEvent).detail ?? '');
-      view.reset(cookies);
-      writeMeta({ sessionKey: meta.sessionKey, cookies });
-    });
+    const COOKIES = Symbol.for('sessionstack.cookies');
+    type Jar = { view: CookieView; send: (cookie: string) => void };
+    // about:blank and srcdoc frames get no bridge of their own: they share the parent's jar,
+    // which the parent's bridge keeps current and forwards writes from.
+    const parentJar = !/^https?:$/.test(location.protocol) && window !== window.parent
+      ? safe(() => (window.parent as unknown as Record<symbol, Jar | undefined>)[COOKIES])
+      : undefined;
+    let jar: Jar;
+    if (parentJar) jar = parentJar;
+    else {
+      const ownView = new CookieView(meta.cookies);
+      // The bridge is injected after the page starts; writes made before it arrives wait here.
+      let queue: string[] | null = [];
+      const dispatch = (cookie: string) => document.dispatchEvent(new CustomEvent(EV_SET_COOKIE, { detail: cookie }));
+      document.addEventListener(EV_BRIDGE, () => {
+        const waiting = queue;
+        queue = null;
+        waiting?.forEach(dispatch);
+      });
+      // Writes not yet confirmed by a snapshot, numbered in the order the bridge forwards them.
+      let written = 0;
+      let unconfirmed: { n: number; cookie: string }[] = [];
+      jar = {
+        view: ownView,
+        send: (cookie) => {
+          unconfirmed.push({ n: ++written, cookie });
+          if (queue) queue.push(cookie);
+          else dispatch(cookie);
+        },
+      };
+      document.addEventListener(EV_SNAPSHOT, (e) => {
+        let snap: { cookies?: unknown; seen?: unknown };
+        try {
+          snap = JSON.parse(String((e as CustomEvent).detail ?? '')) as typeof snap;
+        } catch {
+          return;
+        }
+        const cookies = String(snap.cookies ?? '');
+        const seen = Number(snap.seen) || 0;
+        // A snapshot can be older than this document's latest writes: keep those on top.
+        unconfirmed = unconfirmed.filter((w) => w.n > seen);
+        ownView.reset(cookies);
+        for (const w of unconfirmed) ownView.apply(w.cookie);
+        writeMeta({ sessionKey: meta.sessionKey, cookies });
+      });
+      document.dispatchEvent(new CustomEvent(EV_SHIM_HELLO));
+    }
+    Object.defineProperty(window, COOKIES, { value: jar });
+    const { view, send } = jar;
 
     Object.defineProperty(Document.prototype, 'cookie', {
       configurable: true,
@@ -107,6 +151,24 @@ export default defineContentScript({
     function installStorage(name: 'localStorage' | 'sessionStorage', area: Storage, ns: string | null) {
       const proxy = namespacedStorage(area, ns);
       Object.defineProperty(window, name, { configurable: true, enumerable: true, get: () => proxy });
+      proxies.set(area, proxy);
+      patchStorageArea();
+    }
+
+    /** `StorageEvent.storageArea` would hand out the real area; give the view instead. */
+    function patchStorageArea() {
+      if (storageAreaPatched) return;
+      storageAreaPatched = true;
+      const desc = Object.getOwnPropertyDescriptor(StorageEvent.prototype, 'storageArea');
+      if (!desc?.get) return;
+      const get = desc.get;
+      Object.defineProperty(StorageEvent.prototype, 'storageArea', {
+        ...desc,
+        get(this: StorageEvent) {
+          const area = get.call(this) as Storage | null;
+          return (area && proxies.get(area)) ?? area;
+        },
+      });
     }
 
     function filterStorageEvents(ns: string | null) {
@@ -115,6 +177,12 @@ export default defineContentScript({
         'storage',
         (e) => {
           if (redispatched.has(e)) return;
+          // Another document changed the area: cached key lists may be stale.
+          invalidateStorageKeys();
+          // Normal tabs: events for the page's own keys (and clear()) pass through untouched;
+          // their storageArea already reads as the filtered view. Only SessionStack keys are
+          // stopped. Session tabs always need the key translated, so they get a copy.
+          if (ns === null && (e.key === null || !e.key.startsWith(KEY_PREFIX))) return;
           e.stopImmediatePropagation();
           const key = eventKey(e.key, ns);
           if (key === undefined) return;

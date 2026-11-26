@@ -8,15 +8,61 @@ const JAR_OPTIONS = { looseMode: true, allowSpecialUseDomain: true, rejectPublic
 // Header values DNR accepts; cookies outside this range would make the whole rule update fail.
 const HEADER_SAFE = /^[\x20-\x7e\t]*$/;
 
+/**
+ * What a write did to the jar. `rules`: a cookie's name, value, scope or flags changed (or it
+ * expired), so the compiled request rules are out of date. `visible`: such a change touched a
+ * cookie scripts can read. `persist`: anything at all changed (an expiry pushed out, say) and
+ * the jar needs saving.
+ */
+export interface CookieChange {
+  rules: boolean;
+  visible: boolean;
+  persist: boolean;
+  /** New expiry (epoch ms) of a cookie whose expiry moved, if finite. */
+  expiry?: number;
+}
+
+const NO_CHANGE: CookieChange = { rules: false, visible: false, persist: false };
+
+const ruleFingerprint = (c: Cookie) =>
+  [c.key, c.value, c.domain, c.path, c.secure, c.httpOnly, normalizeSameSite(c.sameSite), c.hostOnly].join('\0');
+
+/** Memory store that records how each write compares with the cookie it replaces. */
+class TrackingStore extends MemoryCookieStore {
+  change: CookieChange = { ...NO_CHANGE };
+
+  override putCookie(cookie: Cookie): Promise<void>;
+  override putCookie(cookie: Cookie, callback: (error: Error | null) => void): void;
+  override putCookie(cookie: Cookie, callback?: (error: Error | null) => void): Promise<void> | void {
+    const old = cookie.domain && cookie.path ? this.idx[cookie.domain]?.[cookie.path]?.[cookie.key] : undefined;
+    const now = Date.now();
+    const alive = cookie.TTL(now) > 0;
+    const wasAlive = !!old && old.TTL(now) > 0;
+    const expiry = cookie.expiryTime();
+    const sameExpiry = !!old && old.expiryTime() === expiry;
+    if (alive !== wasAlive || (alive && ruleFingerprint(old!) !== ruleFingerprint(cookie))) {
+      this.change.rules = this.change.persist = true;
+      if (!cookie.httpOnly || (old && !old.httpOnly)) this.change.visible = true;
+    } else if (!sameExpiry) {
+      this.change.persist = true;
+    }
+    if (!sameExpiry && expiry !== undefined && Number.isFinite(expiry)) {
+      this.change.expiry = Math.min(this.change.expiry ?? Infinity, expiry);
+    }
+    return callback ? super.putCookie(cookie, callback) : super.putCookie(cookie);
+  }
+}
+
 /** A browser-semantics view over a tough-cookie jar for one session. */
 export class SessionJar {
   readonly jar: CookieJar;
+  private store = new TrackingStore();
 
   constructor(serialized?: unknown) {
-    const store = new MemoryCookieStore();
     this.jar = serialized
-      ? CookieJar.deserializeSync(serialized as string, store)
-      : new CookieJar(store, JAR_OPTIONS);
+      ? CookieJar.deserializeSync(serialized as string, this.store)
+      : new CookieJar(this.store, JAR_OPTIONS);
+    this.store.change = { ...NO_CHANGE };
   }
 
   serialize(): unknown {
@@ -30,6 +76,18 @@ export class SessionJar {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Like `set`, but reports what changed. A cookie re-sent with the same value and attributes
+   * (what analytics and session-refresh endpoints do on every hit) changes nothing.
+   */
+  apply(setCookie: string, url: string, http = true): CookieChange {
+    this.store.change = { ...NO_CHANGE };
+    this.set(setCookie, url, http);
+    const change = this.store.change;
+    this.store.change = { ...NO_CHANGE };
+    return change;
   }
 
   /** Cookies a browser would send to `url` in the given SameSite context, in header order. */

@@ -74,26 +74,61 @@ export function installClock(get: () => TimeConfig): void {
     }
     return f;
   };
+  // formatToParts is slow (several µs) and pages call local getters many times per frame, so the
+  // zone's offset is cached per whole second (the formatter's resolution, and zone transitions
+  // fall on whole seconds), so getters on the same or nearby instants skip it.
+  const offsets = new Map<string, Map<number, number>>();
+  const OFFSET_CACHE_MAX = 4096;
   /** Wall-clock time in `tz` at instant `t`, as a UTC epoch value. */
+  let lastTz = '';
+  let lastSec = NaN;
+  let lastOff = 0;
   const wallOf = (t: number, tz: string) => {
     if (!isFinite(t)) return NaN;
-    const p: Record<string, string> = {};
-    for (const part of fmt(tz).formatToParts(t)) p[part.type] = part.value;
-    const y = p.era === 'BC' || p.era === 'B' ? 1 - Number(p.year) : Number(p.year);
-    const d = new NativeDate(0);
-    d.setUTCFullYear(y, Number(p.month) - 1, Number(p.day));
-    d.setUTCHours(Number(p.hour) % 24, Number(p.minute), Number(p.second), ((t % 1000) + 1000) % 1000);
-    return time(d);
-  };
-  const zone = () => {
-    const tz = get().timeZone;
-    if (!tz) return undefined;
-    try {
-      fmt(tz);
-      return tz;
-    } catch {
-      return undefined;
+    const sec = Math.floor(t / 1000);
+    if (sec === lastSec && tz === lastTz) return t + lastOff;
+    let cache = offsets.get(tz);
+    if (!cache) offsets.set(tz, (cache = new Map()));
+    let off = cache.get(sec);
+    if (off === undefined) {
+      const p: Record<string, string> = {};
+      for (const part of fmt(tz).formatToParts(sec * 1000)) p[part.type] = part.value;
+      const y = p.era === 'BC' || p.era === 'B' ? 1 - Number(p.year) : Number(p.year);
+      const d = new NativeDate(0);
+      d.setUTCFullYear(y, Number(p.month) - 1, Number(p.day));
+      d.setUTCHours(Number(p.hour) % 24, Number(p.minute), Number(p.second), 0);
+      off = time(d) - sec * 1000;
+      if (cache.size >= OFFSET_CACHE_MAX) cache.clear();
+      cache.set(sec, off);
     }
+    lastTz = tz;
+    lastSec = sec;
+    lastOff = off;
+    return t + off;
+  };
+  /** Long zone name (e.g. `Eastern Standard Time`) formatter, one per zone. */
+  const nameFmts = new Map<string, Intl.DateTimeFormat>();
+  const nameFmt = (tz: string) => {
+    let f = nameFmts.get(tz);
+    if (!f) nameFmts.set(tz, (f = new NDTF('en-US', { timeZone: tz, timeZoneName: 'long' })));
+    return f;
+  };
+  // Resolved once per config object (the page script replaces it on every change).
+  let zoneFor: TimeConfig | undefined;
+  let zoneValue: string | undefined;
+  const zone = () => {
+    const config = get();
+    if (config === zoneFor) return zoneValue;
+    zoneFor = config;
+    zoneValue = undefined;
+    const tz = config.timeZone;
+    if (tz) {
+      try {
+        fmt(tz);
+        zoneValue = tz;
+      } catch {}
+    }
+    return zoneValue;
   };
   /** Instant whose wall time in `tz` is `wall` (earlier match across DST gaps/overlaps). */
   const fromWall = (wall: number, tz: string) => {
@@ -142,6 +177,12 @@ export function installClock(get: () => TimeConfig): void {
 
   // Local getters/setters read and write the wall clock of the chosen zone.
   const wall = (d: Date, tz: string) => new NativeDate(wallOf(time(d), tz));
+  /** Getters read the wall clock through one reused Date instead of allocating one per call. */
+  const scratch = new NativeDate(0);
+  const scratchWall = (d: Date, tz: string) => {
+    n.setTime.call(scratch, wallOf(time(d), tz));
+    return scratch;
+  };
   const patch = (name: string, impl: (this: Date, tz: string, orig: (...a: unknown[]) => unknown, args: unknown[]) => unknown) => {
     const orig = (proto as unknown as Record<string, (...a: unknown[]) => unknown>)[name]!;
     Object.defineProperty(proto, name, {
@@ -158,7 +199,7 @@ export function installClock(get: () => TimeConfig): void {
   for (const part of ['FullYear', 'Month', 'Date', 'Day', 'Hours', 'Minutes', 'Seconds', 'Milliseconds']) {
     const getUTC = (proto as unknown as Record<string, () => number>)[`getUTC${part}`]!;
     patch(`get${part}`, function (tz) {
-      return getUTC.call(wall(this, tz));
+      return getUTC.call(scratchWall(this, tz));
     });
     if (part === 'Day') continue;
     const setUTC = (proto as unknown as Record<string, (...a: unknown[]) => number>)[`setUTC${part}`]!;
@@ -169,7 +210,7 @@ export function installClock(get: () => TimeConfig): void {
     });
   }
   patch('getYear', function (tz) {
-    return wall(this, tz).getUTCFullYear() - 1900;
+    return scratchWall(this, tz).getUTCFullYear() - 1900;
   });
   patch('getTimezoneOffset', function (tz) {
     const t = time(this);
@@ -183,12 +224,22 @@ export function installClock(get: () => TimeConfig): void {
     const y = w.getUTCFullYear();
     return `${DAYS[w.getUTCDay()]} ${MONTHS[w.getUTCMonth()]} ${pad(w.getUTCDate())} ${y < 0 ? '-' : ''}${pad(y, 4)}`;
   };
+  // The long zone name (Eastern Standard Time) can change at any instant ICU's data says, so it
+  // is cached per whole second, like the offsets: a page printing the current time each frame
+  // looks it up once a second.
+  let nameKey = '';
+  let nameValue = '';
   const timePart = (d: Date, w: Date, tz: string) => {
     const off = -(proto.getTimezoneOffset as () => number).call(d);
-    let name = '';
-    try {
-      name = new NDTF('en-US', { timeZone: tz, timeZoneName: 'long' }).formatToParts(time(d)).find((p) => p.type === 'timeZoneName')?.value ?? '';
-    } catch {}
+    const key = `${tz}|${Math.floor(time(d) / 1000)}`;
+    if (key !== nameKey) {
+      nameKey = key;
+      nameValue = '';
+      try {
+        nameValue = nameFmt(tz).formatToParts(time(d)).find((p) => p.type === 'timeZoneName')?.value ?? '';
+      } catch {}
+    }
+    const name = nameValue;
     const gmt = `GMT${off < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(off) / 60))}${pad(Math.abs(off) % 60)}`;
     return `${pad(w.getUTCHours())}:${pad(w.getUTCMinutes())}:${pad(w.getUTCSeconds())} ${gmt}${name ? ` (${name})` : ''}`;
   };
@@ -208,8 +259,33 @@ export function installClock(get: () => TimeConfig): void {
     tz && !(opts && typeof opts === 'object' && 'timeZone' in opts && (opts as { timeZone?: unknown }).timeZone !== undefined)
       ? { ...(opts as object), timeZone: tz }
       : opts;
+  // Passing a timeZone makes the engine build a fresh formatter on every call (tens of µs). For
+  // the usual no-options call, reuse one per zone and locale with the method's default fields.
+  const LOCALE_DEFAULTS = {
+    toLocaleString: { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' },
+    toLocaleDateString: { year: 'numeric', month: 'numeric', day: 'numeric' },
+    toLocaleTimeString: { hour: 'numeric', minute: 'numeric', second: 'numeric' },
+  } as const;
+  const nativeFormatGetter = Object.getOwnPropertyDescriptor(NDTF.prototype, 'format')!.get!;
+  const localeFmts = new Map<string, (t: number) => string>();
   for (const name of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'] as const) {
     patch(name, function (tz, orig, [locales, opts]) {
+      if (opts === undefined && (locales === undefined || typeof locales === 'string') && !invalid(this)) {
+        const key = `${name}|${tz}|${locales ?? ''}`;
+        let f = localeFmts.get(key);
+        if (!f) {
+          try {
+            const native = new NDTF(locales as string | undefined, { ...LOCALE_DEFAULTS[name], timeZone: tz });
+            // The native bound format function (the prototype getter is patched further down).
+            f = nativeFormatGetter.call(native) as (t: number) => string;
+          } catch {
+            return orig.call(this, locales, withZone(opts, tz));
+          }
+          if (localeFmts.size > 64) localeFmts.clear();
+          localeFmts.set(key, f);
+        }
+        return f(time(this));
+      }
       return orig.call(this, locales, withZone(opts, tz));
     });
   }

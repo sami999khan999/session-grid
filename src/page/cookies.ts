@@ -9,12 +9,15 @@ interface Entry {
  */
 export class CookieView {
   private entries: Entry[] = [];
+  /** `document.cookie` is read far more often than written; the string is built once per change. */
+  private text: string | null = null;
 
   constructor(snapshot: string) {
     this.reset(snapshot);
   }
 
   reset(snapshot: string): void {
+    this.text = null;
     this.entries = snapshot
       ? snapshot.split('; ').map((pair) => {
           const i = pair.indexOf('=');
@@ -24,7 +27,7 @@ export class CookieView {
   }
 
   toString(): string {
-    return this.entries.map((e) => (e.name ? `${e.name}=${e.value}` : e.value)).join('; ');
+    return (this.text ??= this.entries.map((e) => (e.name ? `${e.name}=${e.value}` : e.value)).join('; '));
   }
 
   get(name: string): string | undefined {
@@ -49,6 +52,7 @@ export class CookieView {
       if (key === 'expires' && Date.parse(v) <= Date.now()) expired = true;
       if (key === 'httponly') return; // not settable from script
     }
+    this.text = null;
     this.entries = this.entries.filter((e) => e.name !== name);
     if (!expired) this.entries.push({ name, value });
   }

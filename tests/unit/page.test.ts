@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { CookieView } from '../../src/page/cookies';
-import { eventKey, namespacedStorage } from '../../src/page/storage';
+import { eventKey, invalidateStorageKeys, namespacedStorage } from '../../src/page/storage';
 
 describe('namespacedStorage', () => {
   it('isolates sessions and hides SessionStack keys from the default view', () => {
@@ -32,6 +32,32 @@ describe('namespacedStorage', () => {
     expect(localStorage.getItem('plain')).toBe('default');
   });
 
+  it('keeps cached key lists correct across writes, other views and outside changes', () => {
+    localStorage.clear();
+    const a = namespacedStorage(localStorage, '__ssx:a.0:');
+    const def = namespacedStorage(localStorage, null);
+    a.setItem('x', '1');
+    expect(a.length).toBe(1);
+    expect(def.length).toBe(0);
+    def.setItem('p', '1');
+    expect(def.key(0)).toBe('p');
+    a.setItem('y', '2');
+    expect([a.key(0), a.key(1)].sort()).toEqual(['x', 'y']);
+    a.removeItem('x');
+    expect(a.length).toBe(1);
+    // Another document writes the area directly (seen through the size change).
+    localStorage.setItem('__ssx:a.0:z', '3');
+    expect(a.length).toBe(2);
+    // Same size, different key: only the storage event can tell; the shim invalidates then.
+    localStorage.removeItem('__ssx:a.0:z');
+    localStorage.setItem('__ssx:a.0:w', '4');
+    invalidateStorageKeys();
+    expect([a.key(0), a.key(1)].sort()).toEqual(['w', 'y']);
+    a.clear();
+    expect(a.length).toBe(0);
+    expect(def.getItem('p')).toBe('1');
+  });
+
   it('maps storage event keys into the namespace', () => {
     expect(eventKey('__ssx:a.0:k', '__ssx:a.0:')).toBe('k');
     expect(eventKey('__ssx:b.0:k', '__ssx:a.0:')).toBeUndefined();
@@ -41,6 +67,17 @@ describe('namespacedStorage', () => {
 });
 
 describe('CookieView', () => {
+  it('rebuilds the cached string after every change', () => {
+    const v = new CookieView('a=1');
+    expect(v.toString()).toBe('a=1');
+    v.apply('b=2');
+    expect(v.toString()).toBe('a=1; b=2');
+    v.apply('a=; Max-Age=0');
+    expect(v.toString()).toBe('b=2');
+    v.reset('c=3');
+    expect(v.toString()).toBe('c=3');
+  });
+
   it('applies writes and deletions', () => {
     const v = new CookieView('a=1; b=2');
     v.apply('c=3; Path=/');

@@ -1,3 +1,4 @@
+import type { TimeConfig } from '../../page/time';
 import type { SameSiteContext, SessionJar } from './jar';
 
 type ResourceType = Browser.declarativeNetRequest.ResourceType;
@@ -22,18 +23,30 @@ export const ALL_TYPES = [
 ] as ResourceType[];
 const NON_NAV_TYPES = ALL_TYPES.filter((t) => t !== 'main_frame');
 
-/** Server-Timing metric that carries the session id and JS-visible cookies to the page shim. */
+/**
+ * Server-Timing metric that carries the session id, JS-visible cookies and, when the session
+ * has one, its clock (time zone and shift) to the page scripts: `key|cookies[|zone|offset]`.
+ */
 export const TIMING_NAME = 'ssx';
 
-export function timingHeader(sessionKey: string, jsCookies: string): string {
-  return `${TIMING_NAME};desc="${sessionKey}|${encodeURIComponent(jsCookies)}"`;
+const hasTime = (t?: TimeConfig): t is TimeConfig => !!t && (!!t.timeZone || !!t.offset);
+
+export function timingHeader(sessionKey: string, jsCookies: string, time?: TimeConfig): string {
+  const clock = hasTime(time) ? `|${time.timeZone ?? ''}|${Math.round(time.offset || 0)}` : '';
+  return `${TIMING_NAME};desc="${sessionKey}|${encodeURIComponent(jsCookies)}${clock}"`;
 }
 
-export function parseTiming(desc: string): { sessionKey: string; cookies: string } | null {
-  const i = desc.indexOf('|');
-  if (i <= 0) return null;
+export function parseTiming(desc: string): { sessionKey: string; cookies: string; time?: TimeConfig } | null {
+  const [sessionKey, cookies, zone, offset] = desc.split('|');
+  if (!sessionKey || cookies === undefined) return null;
   try {
-    return { sessionKey: desc.slice(0, i), cookies: decodeURIComponent(desc.slice(i + 1)) };
+    const out: { sessionKey: string; cookies: string; time?: TimeConfig } = { sessionKey, cookies: decodeURIComponent(cookies) };
+    if (zone !== undefined) {
+      const time: TimeConfig = { offset: Number(offset) || 0 };
+      if (zone && /^[\w+\-/]+$/.test(zone)) time.timeZone = zone;
+      if (hasTime(time)) out.time = time;
+    }
+    return out;
   } catch {
     return null;
   }
@@ -74,7 +87,9 @@ export function compileSessionRules(
   tabIds: number[],
   jar: SessionJar,
   regexBudget: number,
+  time?: TimeConfig,
 ): CompileResult {
+  const stamp = (js: string) => timingHeader(sessionKey, js, time);
   const rules: DraftRule[] = [
     {
       priority: 1,
@@ -84,7 +99,7 @@ export function compileSessionRules(
         requestHeaders: [{ header: 'cookie', operation: 'remove' as HeaderInfo['operation'] }],
         responseHeaders: [
           { header: 'set-cookie', operation: 'remove' as HeaderInfo['operation'] },
-          { header: 'server-timing', operation: 'set' as HeaderInfo['operation'], value: timingHeader(sessionKey, '') },
+          { header: 'server-timing', operation: 'set' as HeaderInfo['operation'], value: stamp('') },
         ],
       },
     },
@@ -110,7 +125,7 @@ export function compileSessionRules(
   let used = 0;
 
   for (const target of [...targets.values()].sort((a, b) => b.recency - a.recency)) {
-    const targetRules = compileTarget(sessionKey, tabIds, jar, target, sortedPaths);
+    const targetRules = compileTarget(stamp, tabIds, jar, target, sortedPaths);
     if (used + targetRules.length > regexBudget) {
       dropped.push((target.wildcard ? '*.' : '') + target.host);
       continue;
@@ -121,7 +136,7 @@ export function compileSessionRules(
   return { rules, dropped };
 }
 
-function compileTarget(sessionKey: string, tabIds: number[], jar: SessionJar, target: Target, paths: string[]): DraftRule[] {
+function compileTarget(stamp: (js: string) => string, tabIds: number[], jar: SessionJar, target: Target, paths: string[]): DraftRule[] {
   const probeHost = target.wildcard ? `ssx-probe.${target.host}` : target.host;
   const hostRe = target.wildcard ? `(?:[^/?#.:]+\\.)+${escapeRe(target.host)}` : escapeRe(target.host);
   const labels = target.host.split('.').length;
@@ -145,13 +160,13 @@ function compileTarget(sessionKey: string, tabIds: number[], jar: SessionJar, ta
       : [['(?:https|wss)', https], ['(?:http|ws)', http]];
     for (const [schemeRe, v] of schemes) {
       const regexFilter = `^${schemeRe}://${hostRe}(?::\\d+)?${pathRe}`;
-      out.push(...contextRules(sessionKey, tabIds, regexFilter, priority, v));
+      out.push(...contextRules(stamp, tabIds, regexFilter, priority, v));
     }
   }
   return out;
 }
 
-function contextRules(sessionKey: string, tabIds: number[], regexFilter: string, priority: number, v: Values): DraftRule[] {
+function contextRules(stamp: (js: string) => string, tabIds: number[], regexFilter: string, priority: number, v: Values): DraftRule[] {
   const rule = (value: string, resourceTypes: ResourceType[], domainType?: 'firstParty' | 'thirdParty'): DraftRule => ({
     priority,
     condition: { tabIds, resourceTypes, regexFilter, ...(domainType ? { domainType } : {}) },
@@ -163,7 +178,7 @@ function contextRules(sessionKey: string, tabIds: number[], regexFilter: string,
           : { header: 'cookie', operation: 'remove' as HeaderInfo['operation'] },
       ],
       responseHeaders: [
-        { header: 'server-timing', operation: 'set' as HeaderInfo['operation'], value: timingHeader(sessionKey, v.js) },
+        { header: 'server-timing', operation: 'set' as HeaderInfo['operation'], value: stamp(v.js) },
       ],
     },
   });
@@ -224,4 +239,31 @@ export function compileMappingRules(
       action: { type: 'redirect', redirect: { regexSubstitution: `${extensionOrigin}/${SWITCH_PAGE}#${r.sessionId}|\\0` } },
     };
   });
+}
+
+/**
+ * Diff a group's installed rules (content key → id) against the rules it should have. Rules
+ * whose content is unchanged keep their ids; only the rest are removed and added, so a
+ * recompile that changes nothing sends nothing.
+ */
+export function diffRules<R extends object>(
+  installed: Record<string, number>,
+  drafts: R[],
+  nextId: number,
+): { keys: Record<string, number>; add: (R & { id: number })[]; remove: number[]; nextId: number } {
+  const keys: Record<string, number> = {};
+  const add: (R & { id: number })[] = [];
+  for (const draft of drafts) {
+    const key = JSON.stringify(draft);
+    if (key in keys) continue;
+    const id = installed[key];
+    if (id !== undefined) keys[key] = id;
+    else {
+      keys[key] = nextId;
+      add.push({ id: nextId++, ...draft });
+    }
+  }
+  const kept = new Set(Object.values(keys));
+  const remove = Object.values(installed).filter((id) => !kept.has(id));
+  return { keys, add, remove, nextId };
 }
