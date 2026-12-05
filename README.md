@@ -1,71 +1,96 @@
 <div align="center">
 
-<img src="assets/icon.svg" width="112" alt="SessionStack icon" />
+<img src="assets/icon.svg" width="96" alt="">
 
 # SessionStack
 
 **Several logins to the same site, side by side in one window.**
 
-Every tab belongs to a *session* with its own cookies and site storage. Keep the production admin in one tab, a staging developer in the next and a client QA account in a third, with no private windows and no extra browser profiles.
+Every tab belongs to a *session* with its own cookies and site storage: the production admin in one tab, a staging developer in the next, a client QA account in a third. No private windows, no extra browser profiles.
 
-![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-1f2a33?style=for-the-badge&logo=googlechrome&logoColor=e0a93f)
-![Firefox 140+](https://img.shields.io/badge/Firefox-140%2B-1f2a33?style=for-the-badge&logo=firefoxbrowser&logoColor=e4612a)
-![Version 0.5.2](https://img.shields.io/badge/version-0.5.2-8fd14f?style=for-the-badge)
-![TypeScript](https://img.shields.io/badge/TypeScript-Preact-e0a93f?style=for-the-badge&logo=typescript&logoColor=1f2a33)
+![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-1a1b26?style=for-the-badge&logo=googlechrome&logoColor=6b8fe0&labelColor=292e42) ![Firefox 140+](https://img.shields.io/badge/Firefox-140%2B-1a1b26?style=for-the-badge&logo=firefoxbrowser&logoColor=e0af68&labelColor=292e42) ![TypeScript](https://img.shields.io/badge/TypeScript-Preact-1a1b26?style=for-the-badge&logo=typescript&logoColor=6b8fe0&labelColor=292e42) ![Version 0.5.2](https://img.shields.io/badge/version-0.5.2-6b8fe0?style=for-the-badge&labelColor=292e42)
 
-<img src="docs/screenshots/popup-light.png" width="300" alt="Toolbar popup, light theme" />
-&nbsp;&nbsp;
-<img src="docs/screenshots/popup-dark.png" width="300" alt="Toolbar popup, dark theme" />
+[**Features**](#features) &nbsp;·&nbsp; [**Screenshots**](#screenshots) &nbsp;·&nbsp; [**Getting started**](#getting-started) &nbsp;·&nbsp; [**How it works**](#how-it-works) &nbsp;·&nbsp; [**Development**](#development)
 
 </div>
 
----
+<p align="center"><img src="docs/readme/divider.svg" width="100%" height="48" alt=""></p>
 
-## Features
+<h3 align="center">Features</h3>
+<p align="center">Real isolation per tab, remembered between restarts, marked so you always know which login you're in.</p>
 
-| | |
-|---|---|
-| 🗂️ **Sessions per tab** | Open a new tab in a session, or move the current tab into one, from the toolbar popup. A session can have as many tabs as you like, and they share one login. |
-| 🔒 **Real isolation** | Each session gets its own cookies, `document.cookie`, `cookieStore`, `localStorage` and `sessionStorage`. |
-| 💾 **Saved tabs** | Each session remembers its tabs. Close its group, its window or the browser, then click **Open** in the popup to get the same pages back, still signed in. If the tabs are already open, the button says **Show** and switches to them. |
-| 🏷️ **Tab groups** | In Chrome, each session's tabs sit in a tab group labelled with the session's full name and colour. Drag a tab into a group to move it into that session; drag it out to return it to the default session. |
-| 💡 **Marked tabs** | The site's tab icon gets the session's coloured lamp, and the title gets the session tag, e.g. `[ADM] Dashboard`. The toolbar badge shows the tag too. |
-| 🧭 **Auto-session rules** | URL globs such as `*.staging.example.com` or `https://example.com/admin/*` send navigations into a session automatically. |
-| 🔗 **Inherited pop-ups** | Links and pop-ups opened from a session tab stay in that session. |
-| 🔐 **Encrypted backup** | Sessions, rules and cookies are exported to a passphrase-protected file (PBKDF2-SHA-256 with 600k iterations, then AES-GCM-256). On import you can merge or replace. |
-| ⌨️ **Hotkeys** | `Alt+Shift+1…4` open a new tab in the first four sessions. |
-| 🌗 **Light and dark** | A voxel diorama theme: block-built buttons and cards on a pale studio floor by day, a dusk-purple sky by night. |
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top"><b>Sessions per tab</b><br><sub>Open a tab in a session, or move one into it. Its tabs all share one login.</sub></td>
+    <td width="33%" align="center" valign="top"><b>Real isolation</b><br><sub>Its own cookies, <code>document.cookie</code>, <code>localStorage</code> and <code>sessionStorage</code>.</sub></td>
+    <td width="33%" align="center" valign="top"><b>Saved tabs</b><br><sub>Close the browser, click <b>Open</b> later: the same pages come back, still signed in.</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><b>Tab groups</b><br><sub>In Chrome each session's tabs sit in a group with its name and colour.</sub></td>
+    <td align="center" valign="top"><b>Marked tabs</b><br><sub>A coloured lamp on the site's icon and the session's tag in the title.</sub></td>
+    <td align="center" valign="top"><b>Auto-session rules</b><br><sub>URL globs like <code>*.staging.example.com</code> send a page into its session.</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><b>Inherited pop-ups</b><br><sub>Links and pop-ups opened from a session tab stay in that session.</sub></td>
+    <td align="center" valign="top"><b>Encrypted backup</b><br><sub>Sessions, rules and cookies in one passphrase-protected file.</sub></td>
+    <td align="center" valign="top"><b>Hotkeys</b><br><sub><code>Alt+Shift+1…4</code> open a new tab in the first four sessions.</sub></td>
+  </tr>
+</table>
 
-<div align="center">
-<img src="docs/screenshots/options-light.png" width="820" alt="Settings page, light theme" />
-<br /><br />
-<img src="docs/screenshots/options-dark.png" width="820" alt="Settings page, dark theme" />
-</div>
+<p align="center"><img src="docs/readme/divider.svg" width="100%" height="48" alt=""></p>
 
-## Install
+<h3 align="center">Screenshots</h3>
+<p align="center">Light and dark: a pale studio floor by day, a dusk-purple sky by night.</p>
 
-Ready-made builds are in [`release/`](release/).
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/popup-light.png" width="300" alt="The toolbar popup, light theme"></td>
+    <td width="50%" align="center"><img src="docs/screenshots/popup-dark.png" width="300" alt="The toolbar popup, dark theme"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Toolbar popup</b><br><sub>Every session, its tabs and hotkey, one click from any page.</sub></td>
+    <td align="center"><b>Toolbar popup, dark</b><br><sub>The same popup at dusk: open, show or add a session.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/options-light.png" alt="Settings, light theme"></td>
+    <td width="50%"><img src="docs/screenshots/options-dark.png" alt="Settings, dark theme"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Settings</b><br><sub>Sessions, their badge and colour, rules, preferences and backup.</sub></td>
+    <td align="center"><b>Settings, dark</b><br><sub>The same page after dark, with the voxel diorama at dusk.</sub></td>
+  </tr>
+</table>
 
-**Chrome, Edge, Brave and other Chromium browsers**
-1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and pick `release/chrome-mv3`.
-   (Or install `release/sessionstack-0.4.0-chrome.zip` through a store or your browser's policy tools.)
+<p align="center"><img src="docs/readme/divider.svg" width="100%" height="48" alt=""></p>
 
-**Firefox 140+**
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on…** and pick `release/firefox-mv3/manifest.json`.
-   (`release/sessionstack-0.4.0-firefox.zip` is the package for addons.mozilla.org, with `sessionstack-0.4.0-sources.zip` as its source upload.)
+<h3 align="center">Getting started</h3>
+<p align="center">Ready-made builds are in <a href="release/"><code>release/</code></a>: load one into your browser.</p>
 
-## Using it
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top"><b>Chrome, Edge, Brave</b><br><sub>Open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and pick <code>release/chrome-mv3</code>.</sub></td>
+    <td width="50%" align="center" valign="top"><b>Firefox 140+</b><br><sub>Open <code>about:debugging</code>, click <b>Load Temporary Add-on…</b> and pick <code>release/firefox-mv3/manifest.json</code>.</sub></td>
+  </tr>
+</table>
 
-1. Click the toolbar icon and add a session, e.g. *Attorney*.
-2. Click **Open** next to it and sign in. That login now belongs to the session.
-3. Add another session and sign in as someone else. Both stay signed in, side by side.
-4. Open **Settings** to rename sessions, change their badge and colour, set up auto-session rules, adjust preferences or back up everything.
+<p align="center"><img src="docs/readme/divider.svg" width="100%" height="48" alt=""></p>
 
-## How it works
+<h3 align="center">Usage</h3>
+<p align="center">Two logins on one site, in four steps.</p>
 
-Think of each session as **its own cookie jar**, and each tab as wearing a **name tag** that says which jar it uses.
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top"><b>1 &nbsp;·&nbsp; Add</b><br><sub>Click the toolbar icon and add a session, e.g. <i>Attorney</i>.</sub></td>
+    <td width="25%" align="center" valign="top"><b>2 &nbsp;·&nbsp; Sign in</b><br><sub>Click <b>Open</b> beside it and sign in: that login is the session's.</sub></td>
+    <td width="25%" align="center" valign="top"><b>3 &nbsp;·&nbsp; Repeat</b><br><sub>Add another session and sign in as someone else, side by side.</sub></td>
+    <td width="25%" align="center" valign="top"><b>4 &nbsp;·&nbsp; Tune</b><br><sub>In <b>Settings</b>, rename, recolour, add rules or back everything up.</sub></td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/readme/divider.svg" width="100%" height="48" alt=""></p>
+
+<h3 align="center">How it works</h3>
+<p align="center">Each session is its own cookie jar, and each tab wears a name tag saying which jar it uses.</p>
 
 ```mermaid
 flowchart LR
@@ -75,84 +100,43 @@ flowchart LR
   T4["Normal tab"] --> J0[("Browser's own cookies")]
 ```
 
-Both engines sit behind one interface in `src/engines/engine.ts`.
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top"><b>Firefox</b><br><sub>Each session is a native container: the browser itself isolates cookies, storage and IndexedDB.</sub></td>
+    <td width="50%" align="center" valign="top"><b>Chrome</b><br><sub>No containers, so each session gets its own cookie jar, compiled into <code>declarativeNetRequest</code> rules for its tabs.</sub></td>
+  </tr>
+</table>
 
-**Firefox** maps each session to a native container (`contextualIdentities`). The browser itself isolates cookies, storage and IndexedDB. Rules are enforced with a blocking `webRequest` listener that reopens the URL in the right container.
+> [!WARNING]
+> In Chrome, IndexedDB, Cache Storage and site service workers are not isolated, and a pop-up's first request may go out with default cookies before it's moved into its session.
 
-**Chrome** has no containers, so SessionStack keeps its own RFC 6265 cookie jar per session (`src/engines/chromium/`):
+<p align="center"><img src="docs/readme/divider.svg" width="100%" height="48" alt=""></p>
 
-- A non-blocking `webRequest.onHeadersReceived` listener (`extraHeaders`) stores each response's `Set-Cookie` in the session jar.
-- The jar is compiled into `declarativeNetRequest` session rules scoped to the session's `tabIds`:
-  - A fail-closed base rule removes the browser's own `Cookie` header and strips `Set-Cookie`, so the real jar is never touched.
-  - Per host/path/scheme/SameSite rules set the jar's `Cookie` header.
-- The same rules stamp a `Server-Timing` response header with the session key and the script-visible cookies.
-- A MAIN-world content script (`entrypoints/shim.content.ts`) reads that header synchronously at `document_start`, before any page script runs. It then serves `document.cookie` from it and namespaces web storage per session.
-  - On plain-http pages `Server-Timing` isn't exposed. The shim falls back to a per-tab cache that the isolated-world bridge keeps up to date, and the bridge reloads once if the cache was wrong.
-- Auto-session rules compile to DNR redirects through `switch.html`. The tab joins the session *before* the first request is sent.
-- Login flows where a redirect races the rule update are detected. The extension compares the `Cookie` header that was actually sent with the jar, and reloads the page when they differ.
-
-**Tab marking (Chrome).**
-- **Tab groups:** groups are created and labelled by `src/engines/chromium/groups.ts`. Only groups the extension created are ever changed.
-- **Favicon:** the badged icon is drawn in the service worker with `OffscreenCanvas`. If a site's `img-src` CSP refuses the generated icon, the bridge switches to a plain lamp icon shipped in `public/favicon/`, because extension files aren't covered by the page's CSP.
-
-## Known limitations (Chrome)
-
-- **Not isolated:** IndexedDB, Cache Storage and site service workers (requests from a service worker have no tab). On these, partitioned tabs share data with the default session.
-- **Pop-ups and links:** a tab opened from a session tab (with the "inherit" preference on) may send its first request with default-session cookies before it is moved and reloaded.
-- **Restarts:** after a browser restart, session tabs are matched back by URL and position. Unmatched tabs fall back to the default session. This is safe: no cookies cross between sessions.
-- **Rule budget:** Chrome caps regex rules at 1000. Sessions with cookies for very many hosts stop sending cookies to their oldest hosts first (fail-closed), and a warning is logged.
-- **Storage on disk:** session jars are kept unencrypted in the extension's local storage, like the browser's own cookie store. Export files are encrypted.
-- **Saved tab groups:** Chrome saves every tab group to the bookmarks bar. To hide them, right-click the bookmarks bar and untick **Show tab groups**, or turn off *Group tabs by session* in Preferences.
-- **Tab icons:** on sites with a strict `img-src` CSP, the tab shows the plain session lamp instead of the site's own icon with the lamp.
-
-## Development
+<h3 align="center">Development</h3>
+<p align="center">The commands, and where things are.</p>
 
 ```sh
-pnpm install
-pnpm dev               # Chrome with hot reload
-pnpm dev:firefox       # Firefox
-pnpm build             # .output/chrome-mv3
-pnpm build:firefox     # .output/firefox-mv3
+pnpm dev                       # Chrome with hot reload
+pnpm dev:firefox               # Firefox with hot reload
+pnpm build                     # build into .output/chrome-mv3
 pnpm zip && pnpm zip:firefox   # store packages
+pnpm test                      # unit tests (Vitest)
+pnpm test:e2e                  # Chromium with the extension, against a local test server
 ```
-
-### Tests
-
-```sh
-pnpm compile           # type-check
-pnpm test              # unit tests (Vitest): rules, crypto, cookie jar, DNR compiler, page shims
-pnpm test:e2e          # builds, then drives Chromium with the extension against a local test server
-```
-
-The end-to-end suite (`tests/e2e/`) needs Playwright's Chromium (`pnpm exec playwright install chromium`). It covers:
-- two simultaneous logins on the same site
-- the real cookie jar staying clean
-- `document.cookie` at inline-script time
-- script-set cookies
-- web-storage namespacing
-- login redirects
-- auto-mapping on a non-secure origin
-- pop-up inheritance
-- export → clear → import
-
-There is no automated Firefox run yet. Use `pnpm dev:firefox` and check the same flows by hand. `pnpm exec web-ext lint -s .output/firefox-mv3` validates the package.
-
-## Layout
 
 ```
 entrypoints/
   background.ts          service worker: state, API, badges, favicons, tab groups, hotkeys
   popup/  options/       Preact UI
-  switch/                auto-mapping redirect target (Chrome)
   shim.content.ts        MAIN-world cookie/storage shim (Chrome)
-  bridge.content.ts      isolated-world bridge between shim and background (Chrome)
-src/core/                types, storage, messaging, URL rules, crypto, favicon drawing
-src/engines/chromium/    cookie jar, DNR rule compiler, tab groups, engine
+src/core/                types, storage, messaging, URL rules, crypto
+src/engines/chromium/    cookie jar, DNR rule compiler, tab groups
 src/engines/firefox/     container engine
-src/page/                storage proxy and cookie view used by the shim
-src/ui/                  theme, fonts, glass-scroll scrollbars, shared UI helpers
-public/favicon/          per-colour lamp icons (CSP fallback)
 release/                 built Chrome and Firefox packages
 ```
 
-The scrollbars use [glass-scroll](https://github.com/sami999khan999/glass_scroll).
+<p align="center"><img src="docs/readme/divider.svg" width="100%" height="48" alt=""></p>
+
+<h3 align="center">SessionStack</h3>
+<p align="center"><a href="#sessionstack">Back to top</a> &nbsp;·&nbsp; <a href="release/">Releases</a> &nbsp;·&nbsp; <a href="https://github.com/sami999khan999/session-grid/issues">Report an issue</a></p>
+<p align="center"><sub>Made by <a href="https://github.com/sami999khan999">sami999khan999</a> &nbsp;·&nbsp; scrollbars by <a href="https://github.com/sami999khan999/glass-scroll">glass-scroll</a></sub></p>
