@@ -17,8 +17,9 @@ test('Show reopens every saved tab in the session and its group', async ({ conte
 
   const id = new URL(sw.url()).host;
   const extPage = context.pages().find((p) => p.url().includes(id))!;
+  type SessionTab = { path: string; group: number; session: string | null };
   const sessionTabs = () =>
-    extPage.evaluate(async () => {
+    extPage.evaluate(async (): Promise<SessionTab[]> => {
       const c = (globalThis as any).chrome;
       const { tabs: map = {} } = await c.storage.session.get('tabs');
       const tabs = await c.tabs.query({});
